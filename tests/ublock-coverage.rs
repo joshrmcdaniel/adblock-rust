@@ -20,28 +20,8 @@ struct RequestRuleMatch {
 }
 
 #[cfg(not(debug_assertions))]
-fn load_requests() -> Vec<RequestRuleMatch> {
-    use std::fs::File;
-    use std::io::BufReader;
-
-    let f = File::open("data/ublock-matches.tsv").expect("file not found");
-    let reader = BufReader::new(f);
-    let mut rdr = csv::ReaderBuilder::new()
-        .delimiter(b'\t')
-        .from_reader(reader);
-
-    let mut reqs: Vec<RequestRuleMatch> = Vec::new();
-    for result in rdr.deserialize() {
-        if result.is_ok() {
-            let record: RequestRuleMatch = result.unwrap();
-            reqs.push(record);
-        } else {
-            println!("Could not parse {:?}", result);
-        }
-    }
-
-    reqs
-}
+#[path = "baseline/ledger.rs"]
+pub mod ledger;
 
 fn get_blocker_engine() -> Engine {
     let rules = rules_from_lists([
@@ -204,13 +184,11 @@ fn check_basic_works_after_deserialization() {
 #[test]
 #[cfg(not(debug_assertions))] // This test takes > 3 minutes in debug mode
 fn check_matching_equivalent() {
-    let requests = load_requests();
-
-    assert!(!requests.is_empty(), "List of parsed request info is empty");
+    let requests = ledger::UBLOCK.load::<RequestRuleMatch>();
 
     let engine = get_blocker_engine();
 
-    let requests_len = requests.len() as u32;
+    let requests_len = ledger::UBLOCK.count as u32;
 
     let mut mismatch_expected_match = 0;
     let mut mismatch_expected_exception = 0;
@@ -218,9 +196,13 @@ fn check_matching_equivalent() {
     let mut false_negative_rules: HashMap<String, (String, String, String)> = HashMap::new();
     let mut false_positive_rules: HashMap<String, (String, String, String)> = HashMap::new();
     let mut false_negative_exceptions: HashMap<String, (String, String, String)> = HashMap::new();
-    for req in requests {
-        let request = Request::new(&req.url, &req.sourceUrl, &req.r#type, "").unwrap();
+    let mut decisions = ledger::Decisions::new("equivalent");
+    requests.run("equivalent", |id, req| {
+        let request = Request::new(&req.url, &req.sourceUrl, &req.r#type, "")
+            .unwrap_or_else(|e| panic!("ublock-matches.tsv#{id} construction: {e}"));
         let checked = engine.check_network_request(&request);
+        decisions.record(id, &checked);
+        assert!(req.blocked <= 2, "ublock-matches.tsv#{id} invalid verdict");
         if req.blocked == 1 && !checked.should_block() {
             mismatch_expected_match += 1;
             req.filter.as_ref().map(|f| {
@@ -258,7 +240,14 @@ fn check_matching_equivalent() {
                 req.url, req.sourceUrl, req.r#type, checked.filter
             );
         }
-    }
+    });
+    decisions.finish();
+    println!(
+        "ublock expected_block={mismatch_expected_match} expected_exception={mismatch_expected_exception} expected_pass={mismatch_expected_pass} unique={}/{}/{}",
+        false_negative_rules.len(),
+        false_negative_exceptions.len(),
+        false_positive_rules.len()
+    );
 
     let mismatches = mismatch_expected_match + mismatch_expected_exception + mismatch_expected_pass;
     let ratio = mismatches as f32 / requests_len as f32;
@@ -284,20 +273,22 @@ fn check_matching_equivalent() {
 #[cfg(not(debug_assertions))] // This test takes > 5 minutes to run in debug mode
 fn check_matching_hostnames() {
     // Makes sure that requests are handled with the same result whether parsed form full url or from pre-parsed hostname
-    let requests = load_requests();
-
-    assert!(!requests.is_empty(), "List of parsed request info is empty");
+    let requests = ledger::UBLOCK.load::<RequestRuleMatch>();
 
     let engine = get_blocker_engine();
 
-    for req in requests {
-        let url_host = adblock::url_parser::parse_url(&req.url).unwrap();
-        let source_host = adblock::url_parser::parse_url(&req.sourceUrl).unwrap();
+    let mut decisions = ledger::Decisions::new("hostnames");
+    requests.run("hostnames", |id, req| {
+        let url_host = adblock::url_parser::parse_url(&req.url)
+            .unwrap_or_else(|| panic!("ublock-matches.tsv#{id} URL"));
+        let source_host = adblock::url_parser::parse_url(&req.sourceUrl)
+            .unwrap_or_else(|| panic!("ublock-matches.tsv#{id} source"));
         let domain = url_host.domain();
         let source_domain = source_host.domain();
         let third_party = source_domain != domain;
 
-        let request = Request::new(&req.url, &req.sourceUrl, &req.r#type, "").unwrap();
+        let request = Request::new(&req.url, &req.sourceUrl, &req.r#type, "")
+            .unwrap_or_else(|e| panic!("ublock-matches.tsv#{id} construction: {e}"));
         let preparsed_request = Request::new_preparsed(
             &req.url,
             url_host.hostname(),
@@ -310,9 +301,15 @@ fn check_matching_hostnames() {
         let checked = engine.check_network_request(&request);
         let checked_hostnames = engine.check_network_request(&preparsed_request);
 
-        assert_eq!(checked.should_block(), checked_hostnames.should_block());
+        decisions.record(id, &checked_hostnames);
+        assert_eq!(
+            checked.should_block(),
+            checked_hostnames.should_block(),
+            "row #{id}"
+        );
         assert_eq!(checked.filter, checked_hostnames.filter);
         assert_eq!(checked.exception, checked_hostnames.exception);
         assert_eq!(checked.redirect, checked_hostnames.redirect);
-    }
+    });
+    decisions.finish();
 }

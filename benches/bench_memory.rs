@@ -4,12 +4,14 @@
  * You can obtain one at https://mozilla.org/MPL/2.0/. */
 
 use criterion::*;
-use serde::{Deserialize, Serialize};
+#[path = "../tests/baseline/ledger.rs"]
+pub mod ledger;
+use ledger::{BrowserRequest, REQUESTS, Rows};
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use adblock::Engine;
-use adblock::request::Request;
+
 use adblock::resources::Resource;
 
 #[path = "../tests/test_utils.rs"]
@@ -126,36 +128,6 @@ unsafe impl GlobalAlloc for MemoryTracker {
     }
 }
 
-#[allow(non_snake_case)]
-#[derive(Serialize, Deserialize, Clone)]
-struct TestRequest {
-    frameUrl: String,
-    url: String,
-    cpt: String,
-}
-
-impl From<&TestRequest> for Request {
-    fn from(v: &TestRequest) -> Self {
-        let source_origin = if v.frameUrl.starts_with("about:") || v.frameUrl.starts_with("blob:") {
-            "" // opaque origin
-        } else {
-            &v.frameUrl
-        };
-
-        Request::new(&v.url, source_origin, &v.cpt, "").unwrap()
-    }
-}
-
-fn load_requests() -> Vec<TestRequest> {
-    let requests_str = rules_from_lists(["data/requests.json"]);
-    let reqs: Vec<TestRequest> = requests_str
-        .lines()
-        .map(serde_json::from_str)
-        .filter_map(Result::ok)
-        .collect();
-    reqs
-}
-
 impl MemoryAllocated {
     fn metric(&self) -> usize {
         match self {
@@ -251,7 +223,7 @@ impl criterion::measurement::ValueFormatter for MemoryFormatter {
 }
 
 fn bench_cb(
-    run_requests: &[&TestRequest],
+    run_requests: Option<&Rows<BrowserRequest>>,
     metric: MemoryAllocated,
     b: &mut Bencher<MemoryAllocated>,
 ) {
@@ -264,11 +236,16 @@ fn bench_cb(
         std::mem::drop(resource_json);
         engine.use_resources(resource_list);
 
-        if run_requests.len() > 0 {
+        if let Some(rows) = run_requests {
             ALLOCATOR.reset(); // disregard previous allocations
-            for request in run_requests {
-                std::hint::black_box(engine.check_network_request(&((*request).into())));
-            }
+            let name = match metric {
+                MemoryAllocated::Current => "memory-current",
+                MemoryAllocated::AllocCount => "memory-allocations",
+                MemoryAllocated::Max => unreachable!(),
+            };
+            rows.memory_sample(name, |id, row| {
+                std::hint::black_box(engine.check_network_request(&row.request(id)));
+            });
         }
 
         ALLOCATOR.freeze();
@@ -287,16 +264,15 @@ fn bench_cb(
 }
 
 fn bench_current_memory_usage(c: &mut Criterion<MemoryAllocated>) {
-    let all_requests = load_requests();
-    let first_1000_requests: Vec<_> = all_requests.iter().take(1000).collect();
+    let all_requests = REQUESTS.load();
 
     let mut group = c.benchmark_group("memory-usage-final");
     group
         .bench_function("brave-list-initial", |b| {
-            bench_cb(&[], MemoryAllocated::Current, b)
+            bench_cb(None, MemoryAllocated::Current, b)
         })
         .bench_function("brave-list-1000-requests", |b| {
-            bench_cb(&first_1000_requests, MemoryAllocated::Current, b)
+            bench_cb(Some(&all_requests), MemoryAllocated::Current, b)
         });
     group.finish();
 }
@@ -304,22 +280,21 @@ fn bench_current_memory_usage(c: &mut Criterion<MemoryAllocated>) {
 fn bench_max_memory_usage(c: &mut Criterion<MemoryAllocated>) {
     let mut group = c.benchmark_group("memory-usage-max");
     group.bench_function("brave-list-initial/max", |b| {
-        bench_cb(&[], MemoryAllocated::Max, b)
+        bench_cb(None, MemoryAllocated::Max, b)
     });
     group.finish();
 }
 
 fn bench_allocation_count(c: &mut Criterion<MemoryAllocated>) {
-    let all_requests = load_requests();
-    let first_1000_requests: Vec<_> = all_requests.iter().take(1000).collect();
+    let all_requests = REQUESTS.load();
 
     let mut group = c.benchmark_group("memory-usage-alloc-count");
     group
         .bench_function("brave-list-initial/alloc-count", |b| {
-            bench_cb(&[], MemoryAllocated::AllocCount, b)
+            bench_cb(None, MemoryAllocated::AllocCount, b)
         })
         .bench_function("brave-list-1000-requests/alloc-count", |b| {
-            bench_cb(&first_1000_requests, MemoryAllocated::AllocCount, b)
+            bench_cb(Some(&all_requests), MemoryAllocated::AllocCount, b)
         });
     group.finish();
 }

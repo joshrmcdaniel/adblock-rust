@@ -3,8 +3,8 @@ use adblock::request::Request;
 
 use serde::Deserialize;
 
-use std::fs::File;
-use std::io::BufReader;
+#[path = "baseline/ledger.rs"]
+pub mod ledger;
 
 #[allow(non_snake_case)]
 #[derive(Debug, Deserialize)]
@@ -13,30 +13,6 @@ struct RequestRuleMatch {
     sourceUrl: String,
     r#type: String,
     blocked: bool,
-}
-
-fn load_requests() -> Vec<RequestRuleMatch> {
-    let f = File::open("data/regressions.tsv").expect("file not found");
-    let reader = BufReader::new(f);
-    let mut rdr = csv::ReaderBuilder::new()
-        .delimiter(b'\t')
-        .from_reader(reader);
-
-    let mut reqs: Vec<RequestRuleMatch> = Vec::new();
-    for result in rdr.deserialize::<RequestRuleMatch>() {
-        if let Ok(record) = result {
-            reqs.push(RequestRuleMatch {
-                url: record.url.trim_matches('"').to_owned(),
-                sourceUrl: record.sourceUrl.trim_matches('"').to_owned(),
-                r#type: record.r#type.trim_matches('"').to_owned(),
-                blocked: record.blocked,
-            });
-        } else {
-            println!("Could not parse {result:?}");
-        }
-    }
-
-    reqs
 }
 
 const LIVE_FILTERS_PATH: &str = "data/live-filters.txt";
@@ -51,7 +27,11 @@ fn running_on_ci() -> bool {
 /// Missing locally: skip live tests. Missing on CI: fail the job.
 fn live_filter_list() -> Option<String> {
     match std::fs::read_to_string(LIVE_FILTERS_PATH) {
-        Ok(contents) => Some(contents),
+        Ok(contents) => {
+            use sha2::{Digest, Sha256};
+            eprintln!("live list {:x}", Sha256::digest(contents.as_bytes()));
+            Some(contents)
+        }
         Err(e) if running_on_ci() => {
             panic!(
                 "failed to read {LIVE_FILTERS_PATH} ({e}). CI requires live filter lists; run: node data/fetch-live-lists.js"
@@ -126,12 +106,18 @@ fn check_live_from_filterlists() {
     let Some(engine) = get_blocker_engine() else {
         return;
     };
-    let requests = load_requests();
-
-    for req in requests {
-        let checked = engine.check_network_request(
-            &Request::new(&req.url, &req.sourceUrl, &req.r#type, "").unwrap(),
-        );
+    let requests = ledger::LIVE.load::<RequestRuleMatch>();
+    let mut decisions = ledger::Decisions::new("live");
+    requests.run("live", |id, req| {
+        let request = Request::new(
+            req.url.trim_matches('"'),
+            req.sourceUrl.trim_matches('"'),
+            req.r#type.trim_matches('"'),
+            "",
+        )
+        .unwrap_or_else(|e| panic!("regressions.tsv#{id} construction: {e}"));
+        let checked = engine.check_network_request(&request);
+        decisions.record(id, &checked);
         assert_eq!(
             checked.should_block(),
             req.blocked,
@@ -142,7 +128,8 @@ fn check_live_from_filterlists() {
             checked.filter,
             checked.exception
         );
-    }
+    });
+    decisions.finish();
 }
 
 #[cfg(feature = "resource-assembler")]
