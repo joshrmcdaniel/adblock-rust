@@ -50,7 +50,9 @@ class GateTests(unittest.TestCase):
             (root / "tests").mkdir()
             before = checkout(root)
             (root / "checkout.json").write_text(json.dumps(before))
-            for path in ["src/matcher.rs", "tests/replay.rs"]:
+            for path in ["src/matcher.rs", "tests/replay.rs", "tests/parity/replay.lock",
+                         "tests/parity/observations/current.jsonl", "tools/ubo-reference/capture.mjs"]:
+                (root / path).parent.mkdir(parents=True, exist_ok=True)
                 (root / path).write_text("// changed")
                 with self.assertRaisesRegex(ValueError, "stale engine"):
                     check_saved(root, {"live": "original"}, [], checkout(root))

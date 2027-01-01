@@ -1,0 +1,30 @@
+name: Reference regeneration
+on:
+  pull_request:
+    paths:
+      - "tools/ubo-reference/**"
+      - "tests/parity/**"
+      - "tests/parity.rs"
+      - ".github/workflows/reference.yml"
+  push:
+    branches: ["master", "release/**"]
+    tags: ["v*-rc*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: "22.14.0"
+          package-manager-cache: false
+      - run: python3 tools/ubo-reference/reference.py prepare
+      - run: python3 tools/ubo-reference/reference.py verify
+      - run: cargo test --locked -p adblock --test parity

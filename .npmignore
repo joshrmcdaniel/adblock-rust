@@ -13,3 +13,6 @@ fuzz/**/*
 tests/
 examples/
 rust-toolchain.toml
+
+tools/ubo-reference/
+/ignored/

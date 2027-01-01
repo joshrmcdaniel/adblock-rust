@@ -6,3 +6,6 @@ rust-toolchain.toml text eol=lf
 data/** text=auto eol=lf
 # This historical input contains CRLF in the original blob.
 data/test/malwaredomainlist.txt -text
+# Lock reference and replay bytes independently of checkout line endings.
+tests/parity/** text eol=lf
+tools/ubo-reference/** text eol=lf

@@ -1,0 +1,6 @@
+{
+  "pin": "08d2f3df9463b2c6f405f5171dbb9392ceedbb1eea4ceb33ae7a5e92e6001f38",
+  "expected": "aa6118d75a7f5e858bf8645d3e3edd6f9e0e59808f1de918cf5e60df4a90dfa4",
+  "differences": "7767831b5b942a9a01c560f0bc35f19558cdeac6bf986014a3611304be9ea66b",
+  "observations": "3b19ec5e3f736434daea5f6e7ddd231a930ca3204a8610a6007c1646772b340d"
+}
