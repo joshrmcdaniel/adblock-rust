@@ -54,7 +54,7 @@ Update the paths for a new pin, review the four SHA-256s in
 `tests/parity/replay.lock`, then run both verification commands and Rust
 replay. Roll back the runner, lock and observations as a unit on drift.
 Keep independent Rust regressions. The reference workflow runs on relevant
-PRs, master and release branch pushes, and v*-rc* tags. Use verification for each release candidate.
+PRs, master and release branch pushes, and all tag pushes. Use verification for each release candidate.
 
 ## Notices
 
