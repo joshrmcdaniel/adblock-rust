@@ -47,6 +47,28 @@ mod tests {
     }
 
     #[test]
+    fn brave_selector_admission() {
+        use crate::lists::{FilterParseError, ParsedLine, parse_filter};
+        let rules = rules_from_lists(["data/brave/brave-main-list.txt"]);
+        let mut observed = 0;
+        for (line, rule) in rules.lines().enumerate() {
+            if matches!(line + 1, 6222 | 7188 | 131770..=131775) {
+                let result = parse_filter(rule, false, Default::default());
+                if cfg!(feature = "css-validation") {
+                    assert!(
+                        matches!(result, Err(FilterParseError::Cosmetic(_))),
+                        "{rule}"
+                    );
+                } else {
+                    assert!(matches!(result, Ok(ParsedLine::Cosmetic(_))), "{rule}");
+                }
+                observed += 1;
+            }
+        }
+        assert_eq!(observed, 8);
+    }
+
+    #[test]
     fn deserialization_brave_list() {
         let rules = rules_from_lists(["data/brave/brave-main-list.txt"]);
         let mut engine = Engine::new_with_list_text(rules);
@@ -55,21 +77,17 @@ mod tests {
         #[cfg(feature = "debug-info")]
         {
             let debug_info = engine.get_debug_info();
-            let low_bound = 9_400_000;
-            let high_bound = 9_800_000;
-            assert!(
-                debug_info.flatbuffer_size >= low_bound,
-                "Expected size >= {} bytes, got {}",
-                low_bound,
-                debug_info.flatbuffer_size
-            );
-            assert!(
-                debug_info.flatbuffer_size <= high_bound,
-                "Expected size <= {} bytes, got {}",
-                high_bound,
-                debug_info.flatbuffer_size
-            );
-
+            let validated = cfg!(feature = "css-validation");
+            let size = debug_info.flatbuffer_size;
+            if validated {
+                assert!(
+                    (9_400_000..=9_800_000).contains(&size),
+                    "payload size {size}"
+                );
+                assert_eq!(size, 9_446_504);
+            } else {
+                assert_eq!(size, 9_394_988);
+            }
             assert_eq!(debug_info.source_info.len(), 1);
             assert_eq!(
                 debug_info.source_info[0].title,
@@ -80,7 +98,19 @@ mod tests {
                 Some("https://github.com/uBlockOrigin/uAssets".to_string())
             );
             assert_eq!(debug_info.source_info[0].network_filter_count, 124684);
-            assert_eq!(debug_info.source_info[0].cosmetic_filter_count, 43451);
+            let source = &debug_info.source_info[0];
+            assert_eq!(
+                source.cosmetic_filter_count,
+                if validated { 43_451 } else { 43_459 }
+            );
+            assert_eq!(source.parse_error, if validated { 1_142 } else { 1_134 });
+            println!(
+                "diagnostics debug=false css={validated} network={} cosmetic={} errors={} bytes={size} hash={}",
+                source.network_filter_count,
+                source.cosmetic_filter_count,
+                source.parse_error,
+                hash_without_header(&data)
+            );
         }
         let expected_hash: u64 = if cfg!(feature = "css-validation") {
             13116051545809959296

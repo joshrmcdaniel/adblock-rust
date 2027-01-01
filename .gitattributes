@@ -1,1 +1,8 @@
 *.rs text eol=lf
+
+# Keep digest-pinned engine inputs byte-stable across checkouts.
+Cargo.lock text eol=lf
+rust-toolchain.toml text eol=lf
+data/** text=auto eol=lf
+# This historical input contains CRLF in the original blob.
+data/test/malwaredomainlist.txt -text

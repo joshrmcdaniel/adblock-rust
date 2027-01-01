@@ -29,3 +29,9 @@ name = "parse_request"
 path = "fuzz_targets/parse_request.rs"
 test = false
 doc = false
+
+[[bin]]
+name = "compile_and_match"
+path = "fuzz_targets/compile_and_match.rs"
+test = false
+doc = false

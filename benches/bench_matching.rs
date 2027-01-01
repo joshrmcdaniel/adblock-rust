@@ -1,6 +1,8 @@
 use criterion::*;
 
-use serde::{Deserialize, Serialize};
+#[path = "../tests/baseline/ledger.rs"]
+pub mod ledger;
+use ledger::{BrowserRequest, REQUESTS, Rows};
 
 use adblock::Engine;
 use adblock::request::Request;
@@ -10,100 +12,64 @@ use adblock::url_parser::parse_url;
 mod test_utils;
 use test_utils::rules_from_lists;
 
-#[allow(non_snake_case)]
-#[derive(Serialize, Deserialize, Clone)]
-struct TestRequest {
-    frameUrl: String,
-    url: String,
-    cpt: String,
-}
-
-impl From<&TestRequest> for Request {
-    fn from(v: &TestRequest) -> Self {
-        let source_origin = if v.frameUrl.starts_with("about:") || v.frameUrl.starts_with("blob:") {
-            "" // opaque origin
-        } else {
-            &v.frameUrl
-        };
-
-        Request::new(&v.url, source_origin, &v.cpt, "").unwrap()
-    }
-}
-
-fn load_requests() -> Vec<TestRequest> {
-    let requests_str = rules_from_lists(["data/requests.json"]);
-    let reqs: Vec<TestRequest> = requests_str
-        .lines()
-        .map(serde_json::from_str)
-        .filter_map(Result::ok)
-        .collect();
-    reqs
-}
-
-fn bench_rule_matching(engine: &Engine, requests: &[TestRequest]) -> (u32, u32) {
+fn bench_rule_matching(
+    engine: &Engine,
+    name: &'static str,
+    requests: &Rows<BrowserRequest>,
+) -> u32 {
     let mut matches = 0;
-    let mut passes = 0;
-    requests.iter().for_each(|r| {
-        let res = engine.check_network_request(&r.into());
-        if res.should_block() {
-            matches += 1;
-        } else {
-            passes += 1;
-        }
+    requests.run(name, |id, row| {
+        matches += u32::from(
+            engine
+                .check_network_request(&row.request(id))
+                .should_block(),
+        );
     });
-    // println!("Got {} matches, {} passes, {} errors", matches, passes, errors);
-    (matches, passes)
+    matches
 }
 
-fn bench_matching_only(engine: &Engine, requests: &[Request]) -> (u32, u32) {
+fn bench_matching_only(engine: &Engine, name: &'static str, requests: &Rows<Request>) -> u32 {
     let mut matches = 0;
-    let mut passes = 0;
-    requests.iter().for_each(|parsed| {
-        let check = engine.check_network_request(parsed);
-        if check.should_block() {
-            matches += 1;
-        } else {
-            passes += 1;
-        }
+    requests.run(name, |_, req| {
+        matches += u32::from(engine.check_network_request(req).should_block());
     });
-    // println!("Got {} matches, {} passes", matches, passes);
-    (matches, passes)
+    matches
 }
 
 type ParsedRequest = (String, String, String, String, bool);
 
-fn bench_rule_matching_browserlike(blocker: &Engine, requests: &[ParsedRequest]) -> (u32, u32) {
+fn match_preparsed(
+    engine: &Engine,
+    (url, host, source, kind, third_party): &ParsedRequest,
+) -> bool {
+    let request = Request::new_preparsed(url, host, source, kind, *third_party, "");
+    engine.check_network_request(&request).should_block()
+}
+
+fn bench_rule_matching_browserlike(
+    engine: &Engine,
+    name: &'static str,
+    requests: &Rows<ParsedRequest>,
+) -> u32 {
     let mut matches = 0;
-    let mut passes = 0;
-    requests.iter().for_each(
-        |(url, hostname, source_hostname, request_type, third_party)| {
-            let check = blocker.check_network_request(&Request::new_preparsed(
-                url,
-                hostname,
-                source_hostname,
-                request_type,
-                *third_party,
-                "",
-            ));
-            if check.should_block() {
-                matches += 1;
-            } else {
-                passes += 1;
-            }
-        },
-    );
-    // println!("Got {} matches, {} passes", matches, passes);
-    (matches, passes)
+    requests.run(name, |_, req| {
+        matches += u32::from(match_preparsed(engine, req));
+    });
+    matches
+}
+
+fn parsed() -> Rows<Request> {
+    REQUESTS.load::<BrowserRequest>().map(|id, r| r.request(id))
 }
 
 fn rule_match(c: &mut Criterion) {
     let mut group = c.benchmark_group("rule-match");
 
-    let requests = load_requests();
+    let requests = REQUESTS.load::<BrowserRequest>();
     let elep_req = requests.clone();
     let el_req = requests.clone();
     let slim_req = requests.clone();
-    let requests_len = requests.len() as u64;
+    let requests_len = REQUESTS.count as u64;
 
     group.throughput(Throughput::Elements(requests_len));
     group.sample_size(10);
@@ -114,17 +80,17 @@ fn rule_match(c: &mut Criterion) {
             "data/easylist.to/easylist/easyprivacy.txt",
         ]);
         let engine = Engine::new_with_list_text(rules);
-        b.iter(|| bench_rule_matching(&engine, &elep_req))
+        b.iter(|| bench_rule_matching(&engine, "match-elep", &elep_req))
     });
     group.bench_function("easylist", move |b| {
         let rules = rules_from_lists(["data/easylist.to/easylist/easylist.txt"]);
         let engine = Engine::new_with_list_text(rules);
-        b.iter(|| bench_rule_matching(&engine, &el_req))
+        b.iter(|| bench_rule_matching(&engine, "match-el", &el_req))
     });
     group.bench_function("slimlist", move |b| {
         let rules = rules_from_lists(["data/slim-list.txt"]);
         let engine = Engine::new_with_list_text(rules);
-        b.iter(|| bench_rule_matching(&engine, &slim_req))
+        b.iter(|| bench_rule_matching(&engine, "match-slim", &slim_req))
     });
 
     group.finish();
@@ -134,20 +100,15 @@ fn rule_match_parsed_el(c: &mut Criterion) {
     let mut group = c.benchmark_group("rule-match-parsed");
 
     let rules = rules_from_lists(["data/easylist.to/easylist/easylist.txt"]);
-    let requests = load_requests();
-    let requests_parsed: Vec<_> = requests
-        .into_iter()
-        .map(|r| Request::new(&r.url, &r.frameUrl, &r.cpt, ""))
-        .filter_map(Result::ok)
-        .collect();
-    let requests_len = requests_parsed.len() as u64;
+    let requests_parsed = parsed();
+    let requests_len = REQUESTS.count as u64;
     let engine = Engine::new_with_list_text(rules);
 
     group.throughput(Throughput::Elements(requests_len));
     group.sample_size(10);
 
     group.bench_function("easylist", move |b| {
-        b.iter(|| bench_matching_only(&engine, &requests_parsed))
+        b.iter(|| bench_matching_only(&engine, "parsed-el", &requests_parsed))
     });
 
     group.finish();
@@ -162,32 +123,22 @@ fn rule_match_parsed_elep_slimlist(c: &mut Criterion) {
     ]);
     let engine = Engine::new_with_list_text(full_rules);
 
-    let requests = load_requests();
-    let requests_parsed: Vec<_> = requests
-        .into_iter()
-        .map(|r| Request::new(&r.url, &r.frameUrl, &r.cpt, ""))
-        .filter_map(Result::ok)
-        .collect();
-    let requests_len = requests_parsed.len() as u64;
+    let requests_parsed = parsed();
+    let requests_len = REQUESTS.count as u64;
 
     let slim_rules = rules_from_lists(["data/slim-list.txt"]);
     let slim_engine = Engine::new_with_list_text(slim_rules);
 
-    let requests_copy = load_requests();
-    let requests_parsed_copy: Vec<_> = requests_copy
-        .into_iter()
-        .map(|r| Request::new(&r.url, &r.frameUrl, &r.cpt, ""))
-        .filter_map(Result::ok)
-        .collect();
+    let requests_parsed_copy = parsed();
 
     group.throughput(Throughput::Elements(requests_len));
     group.sample_size(10);
 
     group.bench_function("el+ep", move |b| {
-        b.iter(|| bench_matching_only(&engine, &requests_parsed))
+        b.iter(|| bench_matching_only(&engine, "parsed-elep", &requests_parsed))
     });
     group.bench_function("slimlist", move |b| {
-        b.iter(|| bench_matching_only(&slim_engine, &requests_parsed_copy))
+        b.iter(|| bench_matching_only(&slim_engine, "parsed-slim", &requests_parsed_copy))
     });
 
     group.finish();
@@ -196,50 +147,30 @@ fn rule_match_parsed_elep_slimlist(c: &mut Criterion) {
 fn rule_match_browserlike_comparable(c: &mut Criterion) {
     let mut group = c.benchmark_group("rule-match-browserlike");
 
-    let requests = load_requests();
-    let requests_len = requests.len() as u64;
+    let requests = REQUESTS.load::<BrowserRequest>();
+    let requests_len = REQUESTS.count as u64;
 
     group.throughput(Throughput::Elements(requests_len));
     group.sample_size(10);
 
-    fn requests_parsed(requests: &[TestRequest]) -> Vec<(String, String, String, String, bool)> {
-        requests
-            .iter()
-            .map(|r| {
-                let url_norm = r.url.to_ascii_lowercase();
-                let source_url_norm = r.frameUrl.to_ascii_lowercase();
-
-                let maybe_parsed_url = parse_url(&url_norm);
-                if maybe_parsed_url.is_none() {
-                    return Err("bad url");
-                }
-                let parsed_url = maybe_parsed_url.unwrap();
-
-                let maybe_parsed_source = parse_url(&source_url_norm);
-
-                if let Some(parsed_source) = maybe_parsed_source {
-                    Ok((
-                        parsed_url.url.to_owned(),
-                        parsed_url.hostname().to_owned(),
-                        parsed_source.hostname().to_owned(),
-                        r.cpt.clone(),
-                        parsed_source.domain() != parsed_url.domain(),
-                    ))
-                } else {
-                    Ok((
-                        parsed_url.url.to_owned(),
-                        parsed_url.hostname().to_owned(),
-                        "".to_owned(),
-                        r.cpt.clone(),
-                        true,
-                    ))
-                }
-            })
-            .filter_map(Result::ok)
-            .collect::<Vec<_>>()
-    }
-
-    let requests = requests_parsed(&requests);
+    let requests = requests.map(|id, r| {
+        let url = parse_url(&r.url.to_ascii_lowercase())
+            .unwrap_or_else(|| panic!("requests.json#{id} destination"));
+        let source = parse_url(&r.frame_url.to_ascii_lowercase());
+        assert!(
+            r.source().is_empty() || source.is_some(),
+            "requests.json#{id} source"
+        );
+        let third_party = source.as_ref().is_none_or(|s| s.domain() != url.domain());
+        let host = url.hostname().to_owned();
+        (
+            url.url,
+            host,
+            source.map(|s| s.hostname().to_owned()).unwrap_or_default(),
+            r.cpt,
+            third_party,
+        )
+    });
 
     group.bench_function("el+ep", |b| {
         let rules = rules_from_lists([
@@ -247,22 +178,22 @@ fn rule_match_browserlike_comparable(c: &mut Criterion) {
             "data/easylist.to/easylist/easyprivacy.txt",
         ]);
         let engine = Engine::new_with_list_text(rules);
-        b.iter(|| bench_rule_matching_browserlike(&engine, &requests))
+        b.iter(|| bench_rule_matching_browserlike(&engine, "browser-elep", &requests))
     });
     group.bench_function("el", |b| {
         let rules = rules_from_lists(["data/easylist.to/easylist/easylist.txt"]);
         let engine = Engine::new_with_list_text(rules);
-        b.iter(|| bench_rule_matching_browserlike(&engine, &requests))
+        b.iter(|| bench_rule_matching_browserlike(&engine, "browser-el", &requests))
     });
     group.bench_function("slimlist", |b| {
         let rules = rules_from_lists(["data/slim-list.txt"]);
         let engine = Engine::new_with_list_text(rules);
-        b.iter(|| bench_rule_matching_browserlike(&engine, &requests))
+        b.iter(|| bench_rule_matching_browserlike(&engine, "browser-slim", &requests))
     });
     group.bench_function("brave-list", |b| {
         let rules = rules_from_lists(["data/brave/brave-main-list.txt"]);
         let engine = Engine::new_with_list_text(rules);
-        b.iter(|| bench_rule_matching_browserlike(&engine, &requests))
+        b.iter(|| bench_rule_matching_browserlike(&engine, "browser-brave", &requests))
     });
 
     group.finish();
@@ -273,13 +204,13 @@ fn rule_match_first_request(c: &mut Criterion) {
 
     group.sample_size(10);
 
-    let requests: Vec<ParsedRequest> = vec![(
+    let request: ParsedRequest = (
         "https://example.com".to_string(),
         "example.com".to_string(),
         "example.com".to_string(),
         "document".to_string(),
         false,
-    )];
+    );
 
     group.bench_function("brave-list", |b| {
         b.iter_custom(|iters| {
@@ -290,7 +221,7 @@ fn rule_match_first_request(c: &mut Criterion) {
 
                 // Measure only the matching time, skip setup and destruction
                 let start_time = std::time::Instant::now();
-                bench_rule_matching_browserlike(&engine, &requests);
+                std::hint::black_box(match_preparsed(&engine, &request));
                 total_time += start_time.elapsed();
             }
             total_time
