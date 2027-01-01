@@ -70,7 +70,11 @@ def checkout(root):
     # Engine and test revisions may differ between sides. Each must still
     # match its own recorded checkout during the reverse replay.
     digest = hashlib.sha256()
-    for path in sorted((root / "tests").rglob("*.rs")):
+    files = set((root / "tests").rglob("*.rs"))
+    for tree in (root / "tests/parity", root / "tools/ubo-reference"):
+        files.update(p for p in tree.rglob("*")
+                     if p.is_file() and "__pycache__" not in p.parts)
+    for path in sorted(files):
         digest.update(str(path.relative_to(root)).encode())
         digest.update(hashlib.sha256(path.read_bytes()).digest())
     return {"engine": source_digest(root), "tests": digest.hexdigest()}
@@ -176,6 +180,7 @@ def run(profile, args):
             if profile == "none":
                 required += ["external_resolver"]
         else:
+            required += ["offline_replay","comparison_controls"]
             required += ["check_filter_matching", "check_engine_matching", "check_live_from_filterlists",
                          "check_simple_use", "deserialization_brave_list", "local_v11",
                          "generated_network_decisions", "redirect_preflight"]

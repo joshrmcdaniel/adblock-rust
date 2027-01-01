@@ -1,0 +1,39 @@
+{
+  "name": "firefox-1.78.2",
+  "environments": [
+    "firefox",
+    "ublock",
+    "html_filtering",
+    "ipaddress"
+  ],
+  "nativeCssHas": true,
+  "advancedUserEnabled": false,
+  "trustedSites": [],
+  "trustedTokens": [],
+  "resources": [
+    {
+      "name": "fixture.txt",
+      "alias": "fixture-alias",
+      "mime": "text/plain",
+      "body": "local fixture",
+      "permission": 0
+    }
+  ],
+  "policy": "no-grants",
+  "dns": null,
+  "stages": [
+    "parser",
+    "compiler",
+    "static",
+    "page",
+    "redirect",
+    "headers",
+    "preprocessor"
+  ],
+  "unavailable": [
+    "browser-execution",
+    "response-body",
+    "dynamic-rules",
+    "budgets"
+  ]
+}

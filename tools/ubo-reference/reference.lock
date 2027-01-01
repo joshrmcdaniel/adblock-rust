@@ -1,0 +1,24 @@
+{
+  "version": "1.78.2",
+  "commit": "6e0acf8de00de87d8982f14ae58a4fdcab258b19",
+  "tree": "8fd4e938a300b26256d804118b07f348a0ad7d9f",
+  "node": "v22.14.0",
+  "psl": "c3fc87ac38bd6b421d5d767147f99f87e15e1fcc",
+  "archives": {
+    "ubo.tar.gz": {
+      "url": "https://codeload.github.com/gorhill/uBlock/tar.gz/6e0acf8de00de87d8982f14ae58a4fdcab258b19",
+      "sha256": "7eafa6dfcc74b92b7e4fc498f9cd999f85190eae19d1c54c25f7587f72920dbe"
+    },
+    "public_suffix_list.dat": {
+      "url": "https://raw.githubusercontent.com/publicsuffix/list/c3fc87ac38bd6b421d5d767147f99f87e15e1fcc/public_suffix_list.dat",
+      "sha256": "c938b38ab89f90069c1939e967ef94e779653de3fec883f456d4c08e1e5cc658"
+    }
+  },
+  "inputs": {
+    "tests/parity/fixtures.json": "8f575c3a3359d40e726bddcd4a7478975055fcaa61f3f17703ca6114927ce0fa",
+    "tools/ubo-reference/profile.json": "2a48647fd41682f486ca43e2be1c49841f4875f5f25b2274075938198d084d08",
+    "tools/ubo-reference/capture.mjs": "b09b5411f2362e1bf6ba4b86d609d034da93ee9b8091dc848f1580ba7fb86237",
+    "tools/ubo-reference/external.mjs": "1a94c520607ba5bdc3495fbbe71b8b53f4a06e87c34d7f1ecc8f9ad846b3715e",
+    "tools/ubo-reference/reference.py": "0d5b54cc812bfca7aa9277c4aaef984a6cd2b785aadfa352a2adef7a69aa90f8"
+  }
+}

@@ -1,0 +1,41 @@
+{
+  "owner": "joshrmcdaniel",
+  "groups": {
+    "uppercase": {"reason":"Uppercase LOGIN.TEST misses the host block even without the named exception. The fork also rejects that exception and rewrites state.", "review":"C5 and Q1"},
+    "blanket": {"reason":"Bare removal and blanket exceptions are unsupported. The fork's absolute-host policy preserves the callback query even where Firefox removed it.", "review":"Q4 and C5"},
+    "named": {"reason":"A named removeparam exception is unsupported, so state is removed even on the exempt callback.", "review":"Q1"},
+    "empty": {"reason":"The existing literal remover leaves empty values intact.", "review":"Q1 and Q4"},
+    "script": {"reason":"Default removeparam types exclude scripts in the current fork.", "review":"Q1"},
+    "unsafe-scope": {"reason":"An empty or erased scope must never grant an unrestricted action or exception. Current blanket syntax is unsupported.", "review":"C6 and Q4"},
+    "regex": {"reason":"The escaped dollar and regex end anchor are rejected on the fork.", "review":"C9"},
+    "headers": {"reason":"The public engine cannot evaluate response headers. Only reference header matching is observed.", "review":"A4"},
+    "unknown": {"reason":"The fork rejects the unknown modifier. The pinned parser compiles the input as a network filter.", "review":"C9"}
+  },
+  "cases": {
+    "absolute-callback":["blanket","admission:blanket:1","admission:callback:1","missing-rewrite"],
+    "absolute-other":["blanket","admission:blanket:1","admission:callback:1","missing-rewrite"],
+    "upper-callback":["named","admission:named:1","incorrect-rewrite"],
+    "upper-other":["named","admission:named:1"],
+    "matching-block":["uppercase","missed-block","admission:named:1","incorrect-rewrite"],
+    "general-block":["named","admission:named:1","incorrect-rewrite"],
+    "lower-block":["named","admission:named:1","incorrect-rewrite"],
+    "named-callback":["named","admission:named:1","incorrect-rewrite"],
+    "named-other":["named","admission:named:1"],
+    "query-empty":["empty","missing-rewrite"],
+    "script-query":["script","missing-rewrite"],
+    "bare":["blanket","admission:bare:1","missing-rewrite"],
+    "blanket":["blanket","admission:blanket:1","missing-rewrite"],
+    "none-action":["unsafe-scope","admission:none-action:1","missing-rewrite"],
+    "none-except":["unsafe-scope","admission:none-except:1","incorrect-rewrite"],
+    "dot-action":["unsafe-scope","admission:dot-action:1"],
+    "dot-except":["unsafe-scope","admission:dot-except:1"],
+    "erased-action":["unsafe-scope","admission:erased-action:1"],
+    "erased-except":["unsafe-scope","admission:erased-except:1"],
+    "regex-hit":["regex","admission:regex:1","missed-block"],
+    "regex-miss":["regex","admission:regex:1"],
+    "response-hit":["headers","admission:headers:1"],
+    "response-near":["headers","admission:headers:1"],
+    "response-missing":["headers","admission:headers:1"],
+    "bad-option":["unknown","admission:invalid:1"]
+  }
+}
